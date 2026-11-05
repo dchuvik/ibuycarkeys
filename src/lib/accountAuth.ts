@@ -1,6 +1,6 @@
 import type { AstroCookies } from "astro";
-import type { User } from "@supabase/supabase-js";
-import { createClient } from "@supabase/supabase-js";
+import type { AuthError, User } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "~/lib/supabaseAdmin";
 
 export const accountAccessCookieName = "ibuycarkeys_access_token";
@@ -15,6 +15,9 @@ const getAuthClient = () =>
 			persistSession: false,
 		},
 	});
+
+const isTemporaryAuthError = (error: AuthError | null) =>
+	isAuthRetryableFetchError(error) || error?.status === 429 || (error?.status ?? 0) >= 500;
 
 const cookieOptions = (secure: boolean) => ({
 	httpOnly: true,
@@ -55,13 +58,15 @@ export const getAccountUser = async (
 ): Promise<User | null> => {
 	const accessToken = cookies.get(accountAccessCookieName)?.value;
 	const refreshToken = cookies.get(accountRefreshCookieName)?.value;
+	if (!accessToken && !refreshToken) return null;
 	const authClient = getAuthClient();
 
 	if (accessToken) {
-		const { data } = await authClient.auth.getUser(accessToken);
+		const { data, error } = await authClient.auth.getUser(accessToken);
 		if (data.user) {
 			return data.user;
 		}
+		if (isTemporaryAuthError(error)) throw error;
 	}
 
 	if (!refreshToken) {
@@ -69,6 +74,8 @@ export const getAccountUser = async (
 	}
 
 	const { data, error } = await authClient.auth.refreshSession({ refresh_token: refreshToken });
+	// An outage is not a revoked session. Preserve cookies so the same sign-in can retry.
+	if (isTemporaryAuthError(error)) throw error;
 	if (error || !data.session || !data.user) {
 		clearAccountSessionCookies(cookies);
 		return null;

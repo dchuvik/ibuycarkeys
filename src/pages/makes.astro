@@ -3,21 +3,7 @@ import Layout from "~/layouts/Layout.astro";
 import Section from "~/components/Section.astro";
 import Container from "~/components/Container.astro";
 import Heading from "~/components/Heading.astro";
-import { getPriceCatalogMakes } from "~/data/priceCatalog";
-
-const uniqueMakes = [...(await getPriceCatalogMakes())];
-
-const groupedMakes: Record<string, string[]> = uniqueMakes.reduce(
-	(acc, make) => {
-		const firstLetter = make[0].toUpperCase();
-		if (!acc[firstLetter]) {
-			acc[firstLetter] = [];
-		}
-		acc[firstLetter].push(make);
-		return acc;
-	},
-	{} as Record<string, string[]>
-);
+export const prerender = true;
 ---
 
 <Layout pageTitle="Makes">
@@ -36,33 +22,69 @@ const groupedMakes: Record<string, string[]> = uniqueMakes.reduce(
 
 	<Section class:list={"bg-gray-50"}>
 		<Container class:list={"max-w-3xl"}>
-			{
-				Object.keys(groupedMakes).length > 0 ? (
-					<ul class="grid grid-cols-1 p-4 lg:p-8 rounded-lg shadow-md border border-gray-100 gap-4 lg:grid-cols-3 bg-white">
-						{Object.keys(groupedMakes)
-							.sort()
-							.map((letter) => (
-								<li>
-									<h2 class="text-xl font-bold mt-4">{letter}</h2>
-									<ul>
-										{groupedMakes[letter].map((make) => (
-											<li>
-												<a
-													href={`/?make=${encodeURIComponent(make)}#price-catalog`}
-													class="text-gray-700 underline decoration-amber-300 underline-offset-4 transition hover:text-amber-700"
-												>
-													{make}
-												</a>
-											</li>
-										))}
-									</ul>
-								</li>
-							))}
-					</ul>
-				) : (
-					<p>No makes available at the moment. Please check back later.</p>
-				)
-			}
+			<div id="supported-makes" aria-busy="true">
+				<p data-makes-status role="status">Loading supported makes...</p>
+				<button type="button" data-makes-retry class="button button-black mt-4" hidden>Try again</button>
+				<ul data-makes-list class="grid grid-cols-1 p-4 lg:p-8 rounded-lg shadow-md border border-gray-100 gap-4 lg:grid-cols-3 bg-white" hidden></ul>
+			</div>
+			<noscript><p>Please enable JavaScript to load the current makes, or <a href="/contact">contact us for a quote</a>.</p></noscript>
 		</Container>
 	</Section>
 </Layout>
+
+<script>
+	import { loadCatalog } from "~/lib/catalogClient";
+	document.addEventListener("astro:page-load", () => {
+		const root = document.getElementById("supported-makes");
+		const status = root?.querySelector<HTMLElement>("[data-makes-status]");
+		const retry = root?.querySelector<HTMLButtonElement>("[data-makes-retry]");
+		const list = root?.querySelector<HTMLUListElement>("[data-makes-list]");
+		if (!root || !status || !retry || !list || root.dataset.initialized) return;
+		root.dataset.initialized = "true";
+		const load = async () => {
+			root.setAttribute("aria-busy", "true");
+			retry.hidden = true;
+			status.textContent = "Loading supported makes...";
+			try {
+				const catalog = await loadCatalog();
+				if (!root.isConnected) return;
+				const makes = [...new Set(catalog.map((item) => item.make).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+				const groups = new Map<string, HTMLUListElement>();
+				const fragment = document.createDocumentFragment();
+				for (const make of makes) {
+					const letter = make[0].toUpperCase();
+					let group = groups.get(letter);
+					if (!group) {
+						const item = document.createElement("li");
+						const heading = document.createElement("h2");
+						heading.className = "text-xl font-bold mt-4";
+						heading.textContent = letter;
+						group = document.createElement("ul");
+						item.append(heading, group);
+						fragment.append(item);
+						groups.set(letter, group);
+					}
+					const item = document.createElement("li");
+					const link = document.createElement("a");
+					link.href = `/?make=${encodeURIComponent(make)}#price-catalog`;
+					link.className = "text-gray-700 underline decoration-amber-300 underline-offset-4 transition hover:text-amber-700";
+					link.textContent = make;
+					item.append(link);
+					group.append(item);
+				}
+				list.replaceChildren(fragment);
+				list.hidden = makes.length === 0;
+				status.hidden = makes.length > 0;
+				status.textContent = makes.length ? "" : "No makes available at the moment. Please check back later.";
+			} catch {
+				if (!root.isConnected) return;
+				status.textContent = "Supported makes could not be loaded. Please try again.";
+				retry.hidden = false;
+			} finally {
+				root.setAttribute("aria-busy", "false");
+			}
+		};
+		retry.addEventListener("click", () => void load());
+		requestAnimationFrame(() => { if (root.isConnected) void load(); });
+	});
+</script>

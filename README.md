@@ -161,12 +161,43 @@ the server confirms deletion; failed deletes leave the message available to retr
 
 The shared toast system in `src/lib/toast.ts` reports progress, success, warnings, and errors
 for admin actions, quote-cart changes and submissions, contact messages, account forms,
-and clipboard actions. Notifications remain visible over dialogs and across client-side
+and clipboard actions. Notifications remain visible across client-side
 navigation. Success notices dismiss after eight seconds, with the timer paused during
 hover or keyboard focus; warnings and errors remain until dismissed. Failed contact
 submissions retain the entered message for retry. Permanent deletions still require confirmation.
 
+After a quote is saved successfully, the details form closes and a centered "Quote sent!"
+confirmation stays open until the customer chooses Done, closes it, or presses Escape.
+Failed submissions keep the entered details available for retry and never show the success popup.
+
 ## Public catalog loading
+
+The homepage, Supported Makes, and About Us are prerendered as static HTML, so menu navigation
+does not wait for Supabase. Supported Makes loads its current list from the same public catalog
+endpoint as the homepage, with a retry control if loading fails. The shared logo is a separate
+cached asset instead of two embedded copies in every page. Fingerprinted Astro assets are cached
+for a year; HTML revalidates so deployments do not leave visitors using day-old pages.
+
+Account labels and quote-form autofill load in the background from `/api/account-session.json`.
+The header and quote builder share requests that are still in progress. Send Quote checks the
+current session again, and returning to the tab refreshes the account link, so signing in or out
+in another tab does not leave the quote flow using an old session result. Profile data is requested
+only when the quote builder is present, and account responses are private and never cached by the browser
+or CDN. Quote submission waits for the account check; returning from sign-in still restores the
+saved cart and fills the customer's details. Account and admin pages and all protected APIs
+continue to verify authentication on the server. The Contact page remains server-rendered to
+read its Turnstile configuration from the Functions environment at request time.
+
+Signing in from Send Quote returns customers and admins to their saved cart and automatically
+reopens the quote details form. The quote destination is retained when switching between sign-in
+and registration, retrying authentication, or confirming a new account by email. Ordinary sign-in
+still opens the appropriate dashboard when no return destination was supplied. Return destinations
+are restricted to paths on this site.
+
+The header and quote builder share session updates. A sign-in detected after returning to an open
+quote tab replaces its sign-in prompt with the account quote form. Send Quote checks the current
+session even when an older background request is pending; that older response cannot overwrite
+the new result or show a stale sign-in prompt.
 
 The homepage renders its shell, quote builder, saved-cart controls, and catalog placeholders
 without reading the catalog database. After the first browser frame, the catalog automatically

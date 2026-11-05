@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { createClient } from "@supabase/supabase-js";
 import { createMutableRedirect, setAccountSessionCookies } from "~/lib/accountAuth";
 import { setActionFeedback } from "~/lib/actionFeedback";
+import { getAccountDestination, getAccountReturnTo } from "~/lib/accountRedirect";
 
 export const prerender = false;
 
@@ -17,12 +18,20 @@ export const POST: APIRoute = async ({ cookies, request, url }) => {
 	const city = formData.get("city")?.toString().trim() ?? "";
 	const state = formData.get("state")?.toString().trim().toUpperCase() ?? "";
 	const zipCode = formData.get("zipCode")?.toString().trim() ?? "";
-	const requestedReturnTo = formData.get("returnTo")?.toString() ?? "/account/";
-	const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsWith("//") ? requestedReturnTo : "/account/";
+	const returnTo = getAccountReturnTo(formData.get("returnTo"));
+	const redirectWithStatus = (page: string, key: string, value: string) => {
+		const destination = new URL(page, url);
+		destination.searchParams.set(key, value);
+		if (returnTo) destination.searchParams.set("returnTo", returnTo);
+		return Response.redirect(destination, 302);
+	};
 
 	if (!fullName || !email || password.length < 8 || !phoneNumber || !mailingAddress || !city || state.length !== 2 || !/^\d{5}$/.test(zipCode)) {
-		return Response.redirect(new URL("/register/?error=invalid", url), 302);
+		return redirectWithStatus("/register/", "error", "invalid");
 	}
+	const confirmationDestination = new URL("/login/", url);
+	confirmationDestination.searchParams.set("confirmed", "true");
+	if (returnTo) confirmationDestination.searchParams.set("returnTo", returnTo);
 
 	const authClient = createClient(getEnv("SUPABASE_URL"), getEnv("SUPABASE_ANON_KEY"), {
 		auth: { autoRefreshToken: false, persistSession: false },
@@ -39,21 +48,19 @@ export const POST: APIRoute = async ({ cookies, request, url }) => {
 				state,
 				zip_code: zipCode,
 			},
-			emailRedirectTo: new URL(`/login/?confirmed=true&returnTo=${encodeURIComponent(returnTo)}`, url).toString(),
+			emailRedirectTo: confirmationDestination.toString(),
 		},
 	});
 
 	if (error) {
-		const destination = new URL("/register/", url);
-		destination.searchParams.set("error", error.message.toLowerCase().includes("registered") ? "exists" : "signup");
-		return Response.redirect(destination, 302);
+		return redirectWithStatus("/register/", "error", error.message.toLowerCase().includes("registered") ? "exists" : "signup");
 	}
 
 	if (data.session) {
 		setAccountSessionCookies(cookies, data.session, url.protocol === "https:");
 		setActionFeedback(cookies, "account-created", url.protocol === "https:");
-		return createMutableRedirect(returnTo);
+		return createMutableRedirect(getAccountDestination(returnTo));
 	}
 
-	return Response.redirect(new URL(`/login/?registered=true&returnTo=${encodeURIComponent(returnTo)}`, url), 302);
+	return redirectWithStatus("/login/", "registered", "true");
 };

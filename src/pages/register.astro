@@ -3,16 +3,17 @@ import Layout from "~/layouts/Layout.astro";
 import Section from "~/components/Section.astro";
 import Container from "~/components/Container.astro";
 import { getAccountUser } from "~/lib/accountAuth";
+import { getAccountDestination, getAccountReturnTo } from "~/lib/accountRedirect";
 
 export const prerender = false;
 
+const returnTo = getAccountReturnTo(Astro.url.searchParams.get("returnTo"));
+const loginHref = returnTo ? `/login/?returnTo=${encodeURIComponent(returnTo)}` : "/login/";
 if (await getAccountUser(Astro.cookies, Astro.url.protocol === "https:")) {
-	return Astro.redirect("/account/");
+	return Astro.redirect(getAccountDestination(returnTo));
 }
 
 const error = Astro.url.searchParams.get("error");
-const requestedReturnTo = Astro.url.searchParams.get("returnTo") ?? "/account/";
-const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsWith("//") ? requestedReturnTo : "/account/";
 ---
 
 <Layout pageTitle="Create account | I Buy Car Keys" title="Create account" description="Create an account to track your car key quotes." noindex={true}>
@@ -30,7 +31,7 @@ const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsW
 				)}
 
 				<form method="POST" action="/api/account-register" data-progress-message="Creating your account..." class="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-2">
-					<input type="hidden" name="returnTo" value={returnTo} />
+					<input type="hidden" name="returnTo" value={returnTo ?? ""} />
 					<div class="sm:col-span-2">
 						<label for="register-name">Full name</label>
 						<input id="register-name" name="fullName" type="text" autocomplete="name" required />
@@ -70,7 +71,7 @@ const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsW
 				</form>
 
 				<p class="mt-6 text-center text-sm text-gray-600">
-					Already registered? <a href="/login/" class="font-bold text-gray-950 underline underline-offset-4">Sign in</a>
+					Already registered? <a href={loginHref} class="font-bold text-gray-950 underline underline-offset-4">Sign in</a>
 				</p>
 			</div>
 		</Container>

@@ -3,20 +3,21 @@ import Layout from "~/layouts/Layout.astro";
 import Section from "~/components/Section.astro";
 import Container from "~/components/Container.astro";
 import { getAccountRole, getAccountUser } from "~/lib/accountAuth";
+import { getAccountDestination, getAccountReturnTo } from "~/lib/accountRedirect";
 
 export const prerender = false;
 
+const returnTo = getAccountReturnTo(Astro.url.searchParams.get("returnTo"));
+const registerHref = returnTo ? `/register/?returnTo=${encodeURIComponent(returnTo)}` : "/register/";
 const user = await getAccountUser(Astro.cookies, Astro.url.protocol === "https:");
 if (user) {
 	const role = await getAccountRole(user.id);
-	return Astro.redirect(role === "admin" && Astro.url.searchParams.get("returnTo") === "/admin/" ? "/admin/" : "/account/");
+	return Astro.redirect(getAccountDestination(returnTo, role));
 }
 
 const error = Astro.url.searchParams.get("error");
 const registered = Astro.url.searchParams.get("registered") === "true";
 const confirmed = Astro.url.searchParams.get("confirmed") === "true";
-const requestedReturnTo = Astro.url.searchParams.get("returnTo") ?? "/account/";
-const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsWith("//") ? requestedReturnTo : "/account/";
 ---
 
 <Layout pageTitle="Sign in | I Buy Car Keys" title="Sign in" description="Sign in to view and track your car key quotes." noindex={true}>
@@ -39,7 +40,7 @@ const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsW
 				)}
 
 				<form method="POST" action="/api/account-login" data-progress-message="Signing you in..." class="mt-7 space-y-5">
-					<input type="hidden" name="returnTo" value={returnTo} />
+					<input type="hidden" name="returnTo" value={returnTo ?? ""} />
 					<div>
 						<label for="login-email">Email address</label>
 						<input id="login-email" name="email" type="email" autocomplete="email" required />
@@ -52,7 +53,7 @@ const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsW
 				</form>
 
 				<p class="mt-6 text-center text-sm text-gray-600">
-					Need an account? <a href="/register/" class="font-bold text-gray-950 underline underline-offset-4">Create one</a>
+					Need an account? <a href={registerHref} class="font-bold text-gray-950 underline underline-offset-4">Create one</a>
 				</p>
 			</div>
 		</Container>

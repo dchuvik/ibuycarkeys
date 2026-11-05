@@ -1,7 +1,7 @@
 ---
 import { siteName, siteSlogan } from "~/data/config";
 import { menuNavigation, menuMisc, menuService, menuLegal } from "~/data/menus";
-import IconLogo from "~/assets/images/icons/logo.svg";
+import logoUrl from "~/assets/images/icons/logo.svg?url";
 const year = new Date().getFullYear();
 ---
 
@@ -12,7 +12,7 @@ const year = new Date().getFullYear();
 				<a href="/" class="inline-flex">
 					<div class="flex items-center gap-x-3 lg:gap-x-4">
 						<div class="flex size-15 items-center justify-center rounded-3xl bg-white shadow-sm ring-1 ring-black/10 lg:size-20">
-							<IconLogo class="size-11 lg:size-14" />
+							<img src={logoUrl} alt="" width="56" height="56" class="size-11 lg:size-14" loading="lazy" />
 						</div>
 						<div class="leading-none">
 							<span class="block font-bold text-xl tracking-[-0.02em] text-gray-900 lg:text-3xl">{siteName}</span>

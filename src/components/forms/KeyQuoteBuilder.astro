@@ -174,6 +174,29 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 		</div>
 	</form>
 
+	<dialog
+		id="quote-success-dialog"
+		aria-labelledby="quote-success-title"
+		aria-describedby="quote-success-description"
+		class="m-auto w-[calc(100%_-_2rem)] max-w-lg max-h-[90vh] overflow-y-auto rounded-[2rem] bg-white p-6 text-center text-gray-900 shadow-2xl backdrop:bg-gray-950/70 sm:p-8"
+	>
+		<form method="dialog">
+			<div class="flex justify-end">
+				<button type="submit" class="inline-flex size-10 items-center justify-center rounded-full text-2xl text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2" aria-label="Close confirmation">&times;</button>
+			</div>
+			<div class="mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+				<svg class="size-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+					<path stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6" />
+				</svg>
+			</div>
+			<h2 id="quote-success-title" class="mt-5 text-3xl font-bold">Quote sent!</h2>
+			<p id="quote-success-description" class="mt-3 text-base leading-7 text-gray-600">
+				Thank you! We received your quote. We will review your keys and contact you with the next steps.
+			</p>
+			<button type="submit" autofocus class="button button-black mt-7 min-h-12 w-full rounded-full">Done</button>
+		</form>
+	</dialog>
+
 	<div class="rounded-3xl bg-white p-6 shadow-xl ring-1 ring-gray-100 lg:p-8">
 		<div class="mb-6 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
 			<div class="max-w-3xl">
@@ -317,8 +340,9 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 </section>
 
 <script>
-	import { showToast } from "~/lib/toast";
+	import { dismissToast, showToast } from "~/lib/toast";
 	import { isCatalogItem, type CatalogItem } from "~/lib/catalog";
+	import { loadAccountSession, subscribeAccountSession, type AccountSession } from "~/lib/accountClient";
 	document.addEventListener("astro:page-load", () => {
 		const storageKey = "key-quote-cart";
 		const currencyFormatter = new Intl.NumberFormat("en-US", {
@@ -354,6 +378,7 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 		const continueAsGuestButton = document.getElementById("continue-as-guest");
 		const closeAuthChoiceButtons = Array.from(document.querySelectorAll("[data-close-auth-choice]"));
 		const quoteRequestForm = document.getElementById("quote-request-form");
+		const quoteSuccessDialog = document.getElementById("quote-success-dialog");
 		const quoteRequestName = document.getElementById("quote-request-name");
 		const quoteRequestEmail = document.getElementById("quote-request-email");
 		const quoteRequestPhone = document.getElementById("quote-request-phone");
@@ -403,6 +428,7 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 				quoteAuthChoice instanceof HTMLElement &&
 				continueAsGuestButton instanceof HTMLButtonElement &&
 				quoteRequestForm instanceof HTMLFormElement &&
+				quoteSuccessDialog instanceof HTMLDialogElement &&
 				quoteRequestName instanceof HTMLInputElement &&
 				quoteRequestEmail instanceof HTMLInputElement &&
 				quoteRequestPhone instanceof HTMLInputElement &&
@@ -427,7 +453,35 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 		if (form.dataset.quoteInitialized) return;
 		form.dataset.quoteInitialized = "true";
 		const lifecycle = new AbortController();
-		document.addEventListener("astro:before-swap", () => lifecycle.abort(), { once: true });
+		document.addEventListener("astro:before-swap", () => {
+			lifecycle.abort();
+			dismissToast("quote-account");
+			if (isSubmittingQuote) dismissToast("quote-submit");
+			if (quoteSuccessDialog.open) quoteSuccessDialog.close();
+			document.body.classList.remove("overflow-hidden");
+		}, { once: true });
+		const applyAccountSession = (session: AccountSession) => {
+			if (lifecycle.signal.aborted) return session;
+			quoteBuilderSection.dataset.signedIn = String(session.signedIn);
+			const fields = [
+				[quoteRequestName, session.profile?.full_name],
+				[quoteRequestEmail, session.profile?.email],
+				[quoteRequestPhone, session.profile?.phone_number],
+				[quoteRequestAddress, session.profile?.mailing_address],
+				[quoteRequestCity, session.profile?.city],
+				[quoteRequestState, session.profile?.state],
+				[quoteRequestZip, session.profile?.zip_code],
+			] as const;
+			for (const [field, value] of fields) {
+				if (field.value === field.defaultValue) field.value = value ?? "";
+				field.defaultValue = value ?? "";
+			}
+			if (session.signedIn && session.profile?.email) quoteRequestEmail.value = session.profile.email;
+			quoteRequestEmail.readOnly = session.signedIn && Boolean(session.profile?.email);
+			return session;
+		};
+		// Personalization must not hold up page navigation, browsing, or the saved cart.
+		const accountReady = loadAccountSession().then(applyAccountSession).catch(() => null);
 
 		const openQuoteRequest = () => {
 			quoteRequestForm.classList.remove("hidden");
@@ -455,6 +509,11 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 			quoteRequestStatus.textContent = "";
 			document.body.classList.remove("overflow-hidden");
 		};
+		quoteSuccessDialog.addEventListener("close", () => {
+			if (lifecycle.signal.aborted) return;
+			document.body.classList.remove("overflow-hidden");
+			sendQuoteCartButton.focus({ preventScroll: true });
+		});
 
 		const showQuoteCartFeedback = (message: string) => showToast(message, { id: "quote-cart" });
 
@@ -824,20 +883,30 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 			}, 50);
 		};
 
-		sendQuoteCartButton.addEventListener("click", () => {
+		sendQuoteCartButton.addEventListener("click", async () => {
 			if (!readCart().length) {
 				sendQuoteStatus.textContent = "Add at least one key to your quote before sending.";
 				showToast(sendQuoteStatus.textContent, { kind: "warning", id: "quote-submit" });
 				return;
 			}
 
-			if (quoteBuilderSection.dataset.signedIn !== "true") {
-				openAuthChoice();
-				return;
+			sendQuoteCartButton.disabled = true;
+			showToast("Checking your sign-in...", { kind: "loading", id: "quote-account" });
+			try {
+				const session = await loadAccountSession({ fresh: true }).then(applyAccountSession);
+				if (lifecycle.signal.aborted) return;
+				if (!session.signedIn) {
+					openAuthChoice();
+					return;
+				}
+				quoteSubmissionMode.value = "account";
+				prepareQuoteRequest();
+			} catch {
+				if (!lifecycle.signal.aborted) showToast("Your account could not be checked. Please try again.", { kind: "error", id: "quote-submit" });
+			} finally {
+				if (!lifecycle.signal.aborted) dismissToast("quote-account");
+				sendQuoteCartButton.disabled = false;
 			}
-
-			quoteSubmissionMode.value = "account";
-			prepareQuoteRequest();
 		});
 
 		continueAsGuestButton.addEventListener("click", () => {
@@ -920,10 +989,14 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 					client_utc_offset_minutes: quoteRequestClientUtcOffset.value,
 					admin_review_url: `${window.location.origin}/admin/`,
 				});
-				showToast("Your quote was submitted successfully. We will reach out soon.", { id: "quote-submit" });
+				if (lifecycle.signal.aborted) return;
+				dismissToast("quote-submit");
 				quoteRequestForm.reset();
-				window.setTimeout(closeQuoteRequest, 900);
+				closeQuoteRequest();
+				quoteSuccessDialog.showModal();
+				document.body.classList.add("overflow-hidden");
 			} catch (error) {
+				if (lifecycle.signal.aborted) return;
 				quoteRequestStatus.textContent = error instanceof Error && !(error instanceof TypeError) ? error.message : "Your quote could not be sent right now. Please try again.";
 				showToast(quoteRequestStatus.textContent, { kind: "error", id: "quote-submit" });
 			} finally {
@@ -947,17 +1020,28 @@ const { accountProfile = null, isSignedIn = false } = Astro.props as {
 		updatePreview();
 		renderCart();
 
-		const resumeUrl = new URL(window.location.href);
-		if (
-			resumeUrl.searchParams.get("resumeQuote") === "true" &&
-			quoteBuilderSection.dataset.signedIn === "true" &&
-			readCart().length
-		) {
-			resumeUrl.searchParams.delete("resumeQuote");
-			history.replaceState(null, "", `${resumeUrl.pathname}${resumeUrl.search}${resumeUrl.hash}`);
-			quoteCartPanel.scrollIntoView({ block: "start", behavior: "smooth" });
-			window.setTimeout(prepareQuoteRequest, 450);
-		}
+		subscribeAccountSession((session) => {
+			applyAccountSession(session);
+			if (session.signedIn && quoteAuthChoice.classList.contains("flex")) {
+				closeAuthChoice();
+				if (readCart().length) {
+					quoteSubmissionMode.value = "account";
+					prepareQuoteRequest();
+				}
+			}
+		}, lifecycle.signal);
+
+		void accountReady.then((session) => {
+			if (lifecycle.signal.aborted || !session?.signedIn) return;
+			const resumeUrl = new URL(window.location.href);
+			if (resumeUrl.searchParams.get("resumeQuote") === "true" && readCart().length) {
+				resumeUrl.searchParams.delete("resumeQuote");
+				history.replaceState(history.state, "", `${resumeUrl.pathname}${resumeUrl.search}${resumeUrl.hash}`);
+				quoteSubmissionMode.value = "account";
+				quoteCartPanel.scrollIntoView({ block: "start", behavior: "smooth" });
+				prepareQuoteRequest();
+			}
+		});
 	});
 </script>
 

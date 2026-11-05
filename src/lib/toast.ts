@@ -101,6 +101,8 @@ export const showToast = (message: string, { id = `toast-${++nextId}`, kind = "s
 };
 
 export const initializeToasts = () => {
+	// The toast host persists across Astro navigation, but the previous form has finished.
+	if (entries.get("form-feedback")?.element.dataset.kind === "loading") dismissToast("form-feedback");
 	const url = new URL(window.location.href);
 	for (const notice of document.querySelectorAll<HTMLElement>("[data-toast-on-load]:not([data-toast-shown])")) {
 		notice.dataset.toastShown = "true";

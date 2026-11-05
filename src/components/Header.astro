@@ -1,16 +1,15 @@
 ---
 import { menuMain } from "~/data/menus";
-import IconLogo from "~/assets/images/icons/logo.svg";
+import logoUrl from "~/assets/images/icons/logo.svg?url";
 import { siteName, siteSlogan } from "~/data/config";
-import { getAccountUser } from "~/lib/accountAuth";
 const rmTrailingSlash = (path: string): string => {
 	return path.endsWith("/") && path.length > 1 ? path.slice(0, path.length - 1) : path;
 };
 
 const pathname = rmTrailingSlash(Astro.url.pathname);
-const accountUser = await getAccountUser(Astro.cookies, Astro.url.protocol === "https:");
-const accountMenuLabel = accountUser ? "My Account" : "Sign in Account";
-const accountMenuHref = accountUser ? "/account/" : "/login/?returnTo=/account/";
+// The account route handles sign-in redirects even before background personalization loads.
+const accountMenuLabel = "Account";
+const accountMenuHref = "/account/";
 ---
 
 <header>
@@ -20,7 +19,7 @@ const accountMenuHref = accountUser ? "/account/" : "/login/?returnTo=/account/"
 				<a href="/" class="shrink-0">
 					<div class="flex items-center gap-x-3 lg:gap-x-4">
 						<div class="flex size-15 items-center justify-center rounded-3xl bg-white/85 shadow-sm ring-1 ring-black/10 lg:size-20">
-							<IconLogo class="size-11 lg:size-14" />
+							<img src={logoUrl} alt="" width="56" height="56" class="size-11 lg:size-14" />
 						</div>
 						<div class="leading-none">
 							<span class="block font-bold text-xl tracking-[-0.02em] text-gray-900 lg:text-3xl">{siteName}</span>
@@ -73,9 +72,11 @@ const accountMenuHref = accountUser ? "/account/" : "/login/?returnTo=/account/"
 						}
 						<a
 							href={accountMenuHref}
+							data-account-link
+							data-astro-prefetch="false"
 							class={`border-b-2 transition border-transparent ${pathname.startsWith("/account") || pathname === "/login" || pathname === "/register" ? "font-bold" : "hover:border-gray-800 font-medium"}`}
 						>
-							{accountMenuLabel}
+							<span data-account-label>{accountMenuLabel}</span>
 						</a>
 						<a href="/contact" class="button button-black ml-8">Contact</a>
 					</div>
@@ -125,13 +126,15 @@ const accountMenuHref = accountUser ? "/account/" : "/login/?returnTo=/account/"
 							}
 							<a
 								href={accountMenuHref}
+								data-account-link
+								data-astro-prefetch="false"
 								class={`rounded-xl px-4 py-3 text-base transition hover:bg-slate-100 ${
 									pathname.startsWith("/account") || pathname === "/login" || pathname === "/register"
 										? "bg-slate-100 font-bold"
 										: "font-semibold"
 								}`}
 							>
-								{accountMenuLabel}
+								<span data-account-label>{accountMenuLabel}</span>
 							</a>
 							<a href="/contact" class="button button-black mt-2 rounded-xl">Contact</a>
 						</div>
@@ -141,3 +144,63 @@ const accountMenuHref = accountUser ? "/account/" : "/login/?returnTo=/account/"
 		</div>
 	</section>
 </header>
+
+<script>
+	import { loadAccountSession, subscribeAccountSession, type AccountSession } from "~/lib/accountClient";
+	import { dismissToast, showToast } from "~/lib/toast";
+	const accountNavigationToastId = "account-navigation";
+	const startAccountNavigation = (link: HTMLAnchorElement) => {
+		link.setAttribute("aria-busy", "true");
+		showToast("Loading your account...", { kind: "loading", id: accountNavigationToastId });
+	};
+	const resetAccountNavigation = () => {
+		for (const link of document.querySelectorAll("[data-account-link]")) {
+			link.removeAttribute("aria-busy");
+		}
+		dismissToast(accountNavigationToastId);
+	};
+	// Show feedback on activation, including navigation that falls back to a full page load.
+	document.addEventListener("click", (event) => {
+		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("[data-account-link]") : null;
+		if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+		startAccountNavigation(link);
+	}, { capture: true });
+	document.addEventListener("astro:before-preparation", (event) => {
+		const link = event.sourceElement?.closest<HTMLAnchorElement>("[data-account-link]");
+		if (!link || event.defaultPrevented) {
+			resetAccountNavigation();
+			return;
+		}
+		startAccountNavigation(link);
+		event.signal.addEventListener("abort", resetAccountNavigation, { once: true });
+	});
+	document.addEventListener("astro:page-load", resetAccountNavigation);
+	window.addEventListener("pageshow", resetAccountNavigation);
+	const updateAccountLinks = (session: AccountSession) => {
+		const links = document.querySelectorAll<HTMLAnchorElement>("[data-account-link]");
+		for (const link of links) {
+			const label = link.querySelector("[data-account-label]");
+			if (label) label.textContent = session.signedIn ? "My Account" : "Sign in Account";
+			link.href = session.signedIn ? "/account/" : "/login/?returnTo=/account/";
+		}
+		if (session.feedback) showToast(session.feedback, { id: "account-feedback" });
+	};
+	const refreshAccountLinks = () => {
+		void loadAccountSession().catch(() => {
+			// The normal account link remains usable if the session service is unavailable.
+		});
+	};
+	document.addEventListener("astro:page-load", () => {
+		const lifecycle = new AbortController();
+		document.addEventListener("astro:before-swap", () => lifecycle.abort(), { once: true });
+		subscribeAccountSession(updateAccountLinks, lifecycle.signal);
+		refreshAccountLinks();
+	});
+	window.addEventListener("focus", () => {
+		if (document.visibilityState === "visible") refreshAccountLinks();
+	});
+	window.addEventListener("pageshow", (event) => {
+		if (event.persisted) refreshAccountLinks();
+	});
+</script>

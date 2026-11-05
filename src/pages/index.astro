@@ -7,10 +7,7 @@ import Heading from "~/components/Heading.astro";
 import Button from "~/components/Button.astro";
 import KeyQuoteBuilder from "~/components/forms/KeyQuoteBuilder.astro";
 import heroKeys from "~/assets/images/car-key-quote-hero.png";
-import { getAccountProfile, getAccountUser } from "~/lib/accountAuth";
-
-const accountUser = await getAccountUser(Astro.cookies, Astro.url.protocol === "https:");
-const accountProfile = accountUser ? await getAccountProfile(accountUser.id) : null;
+export const prerender = true;
 ---
 
 <Layout
@@ -42,7 +39,11 @@ const accountProfile = accountUser ? await getAccountProfile(accountUser.id) : n
 							Price my keys
 							<span aria-hidden="true" class="ml-3 text-xl leading-none">→</span>
 						</Button>
-						<a href="#how-it-works" class="text-sm font-semibold text-slate-300 underline decoration-white/30 underline-offset-4 hover:text-white">
+						<a
+							href="#how-it-works"
+							style="color: #ffffff;"
+							class="inline-flex min-h-11 items-center rounded-sm text-base font-semibold underline decoration-white decoration-2 underline-offset-4 transition-colors hover:decoration-sky-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+						>
 							See how it works
 						</a>
 					</div>
@@ -85,7 +86,7 @@ const accountProfile = accountUser ? await getAccountProfile(accountUser.id) : n
 
 	<Section id="calculator" class:list={"scroll-mt-24 bg-slate-50"}>
 		<Container>
-			<KeyQuoteBuilder accountProfile={accountProfile} isSignedIn={Boolean(accountUser)} />
+			<KeyQuoteBuilder />
 		</Container>
 	</Section>
 
