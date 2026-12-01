@@ -21,6 +21,7 @@ const buildApprovedEmail = (payload: QuoteEmailPayload) => {
 		html: `
 			<p>Hi ${customerName},</p>
 			<p>Your quote has been accepted for <strong>${payout}</strong>.</p>
+			<p>Your payment will be made once we receive and verify your order.</p>
 			<p>Your PDF invoice is attached. Please print it and include it in your shipment so we can process your payout without delay.</p>
 			<p><strong>Ship to:</strong><br />${shippingAddress}</p>
 			<p><strong>Quote reference:</strong> #${quoteReference}<br /><strong>Total keys:</strong> ${totalKeys}</p>

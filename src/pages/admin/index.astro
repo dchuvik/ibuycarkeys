@@ -732,8 +732,8 @@ const contactStatusCounts = {
 								</summary>
 
 								<div class="mt-6 space-y-6">
-									<div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-										<div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_220px] lg:min-w-[52rem]">
+									<div class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+										<div class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_160px_160px] xl:flex-1">
 											<div>
 												<label for="catalog-admin-search">Search keys</label>
 												<input id="catalog-admin-search" type="search" placeholder="Search SKU, make, or description" />
@@ -747,6 +747,14 @@ const contactStatusCounts = {
 															.sort((left, right) => left.localeCompare(right))
 															.map((make) => <option value={make}>{make}</option>)
 													}
+												</select>
+											</div>
+											<div>
+												<label for="catalog-admin-status">Status</label>
+												<select id="catalog-admin-status">
+													<option value="all">All keys</option>
+													<option value="true">Active only</option>
+													<option value="false">Inactive only</option>
 												</select>
 											</div>
 										</div>
@@ -767,6 +775,7 @@ const contactStatusCounts = {
 														data-key-catalog-form
 														data-search={`${item.sku} ${item.make} ${item.description}`.toLowerCase()}
 														data-make={item.make}
+														data-active={String(item.active)}
 													>
 														<div class="xl:col-span-2 rounded-2xl border border-gray-200 bg-stone-50/60 p-3">
 															<div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
@@ -1129,6 +1138,7 @@ const contactStatusCounts = {
 		const contactEmptyState = document.getElementById("contact-table-empty");
 		const catalogSearchInput = document.getElementById("catalog-admin-search");
 		const catalogMakeFilter = document.getElementById("catalog-admin-make");
+		const catalogStatusFilter = document.getElementById("catalog-admin-status");
 		const catalogResultsCount = document.getElementById("catalog-results-count");
 		const catalogEmptyState = document.getElementById("catalog-table-empty");
 		const catalogStatus = document.getElementById("key-catalog-status");
@@ -1164,6 +1174,7 @@ const contactStatusCounts = {
 				contactEmptyState instanceof HTMLElement &&
 				catalogSearchInput instanceof HTMLInputElement &&
 				catalogMakeFilter instanceof HTMLSelectElement &&
+				catalogStatusFilter instanceof HTMLSelectElement &&
 				catalogResultsCount instanceof HTMLElement &&
 				catalogEmptyState instanceof HTMLElement &&
 				catalogStatus instanceof HTMLElement &&
@@ -1265,6 +1276,7 @@ const contactStatusCounts = {
 		const applyCatalogFilters = () => {
 			const searchValue = catalogSearchInput.value.trim().toLowerCase();
 			const makeValue = catalogMakeFilter.value;
+			const statusValue = catalogStatusFilter.value;
 			let visibleRows = 0;
 			let totalRows = 0;
 
@@ -1276,7 +1288,8 @@ const contactStatusCounts = {
 
 				const matchesSearch = !searchValue || (row.dataset.search ?? "").includes(searchValue);
 				const matchesMake = makeValue === "all" || row.dataset.make === makeValue;
-				const isVisible = matchesSearch && matchesMake;
+				const matchesStatus = statusValue === "all" || row.dataset.active === statusValue;
+				const isVisible = matchesSearch && matchesMake && matchesStatus;
 				row.style.display = isVisible ? "" : "none";
 
 				if (isVisible) {
@@ -1483,6 +1496,7 @@ const contactStatusCounts = {
 		contactStatusFilter.addEventListener("change", applyContactFilters);
 		catalogSearchInput.addEventListener("input", applyCatalogFilters);
 		catalogMakeFilter.addEventListener("change", applyCatalogFilters);
+		catalogStatusFilter.addEventListener("change", applyCatalogFilters);
 
 		const quoteActionButtons = [...approveButtons, ...rejectButtons, ...markNewButtons, ...deleteQuoteButtons];
 		const pendingQuotes = new Set<string>();
@@ -1708,7 +1722,9 @@ const contactStatusCounts = {
 				const submitter = submitEvent.submitter;
 				const actionInput = form.querySelector('input[name="action"]');
 				const nextAction = submitter instanceof HTMLElement && submitter.dataset.action === "delete" ? "delete" : "update";
-				const sku = (new FormData(form).get("sku") ?? "").toString();
+				const formData = new FormData(form);
+				const sku = (formData.get("sku") ?? "").toString();
+				const active = formData.has("active");
 
 				if (!(actionInput instanceof HTMLInputElement)) {
 					showCatalogStatus("Could not submit this catalog item.", "error");
@@ -1729,7 +1745,10 @@ const contactStatusCounts = {
 				showCatalogStatus(nextAction === "delete" ? "Deleting catalog item..." : "Saving catalog item...", "loading", `catalog-${sku}`);
 				try {
 					await saveKeyCatalogItem(form);
-					if (nextAction === "delete") { form.remove(); applyCatalogFilters(); catalogSearchInput.focus(); }
+					if (nextAction === "delete") { form.remove(); catalogSearchInput.focus(); }
+					else { form.dataset.active = String(active); }
+					applyCatalogFilters();
+					if (form.style.display === "none") catalogSearchInput.focus();
 					showCatalogStatus(nextAction === "delete" ? `${sku} was deleted.` : `${sku} was updated.`, "success", `catalog-${sku}`);
 				} catch (error) {
 					showCatalogStatus(error instanceof Error ? error.message : "Could not save this catalog item. Please try again.", "error", `catalog-${sku}`);
